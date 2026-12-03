@@ -2,6 +2,10 @@ name: A13VE ABI export (no Image.gz)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [legion-mt6768]
+    paths:
+      - '.github/workflows/a13ve-susfs-abi-export.yml'
 
 permissions:
   contents: read
@@ -15,6 +19,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: 7da9426f14d954102489231002eb6a12509c509e
+          path: kernel
           fetch-depth: 1
 
       - name: Install build dependencies and Proton Clang
@@ -34,28 +39,27 @@ jobs:
           git clone --depth=1 https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
           git -C KernelSU-Next fetch --depth=1 origin e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
           git -C KernelSU-Next checkout --detach e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
-          ln -s "$GITHUB_WORKSPACE/KernelSU-Next/kernel" drivers/kernelsu
-          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
-          grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || sed -i '/^endmenu$/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          ln -s "$GITHUB_WORKSPACE/KernelSU-Next/kernel" kernel/drivers/kernelsu
+          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' kernel/drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> kernel/drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' kernel/drivers/Kconfig || sed -i '/^endmenu$/i source "drivers/kernelsu/Kconfig"' kernel/drivers/Kconfig
           git clone --depth=1 https://github.com/elrhman730-wq/4.19-5.10.git module-builder
           python3 module-builder/Patches/prepare_kernel_symvers_419.py
           python3 - <<'PY'
           from pathlib import Path
           fixes = {
-              Path("drivers/misc/mediatek/connectivity/wlan/core/gen4m/mgmt/rlm_domain.c"): ("(uint16_t)NULL", "0"),
-              Path("drivers/misc/mediatek/imgsensor/src/common/v1/s5k4hayx_mipi_raw/s5k4hayxmipiraw_Sensor.c"): ("void s5k4hayx_otp_off_setting()", "void s5k4hayx_otp_off_setting(void)"),
+              Path("kernel/drivers/misc/mediatek/connectivity/wlan/core/gen4m/mgmt/rlm_domain.c"): ("(uint16_t)NULL", "0"),
+              Path("kernel/drivers/misc/mediatek/imgsensor/src/common/v1/s5k4hayx_mipi_raw/s5k4hayxmipiraw_Sensor.c"): ("void s5k4hayx_otp_off_setting()", "void s5k4hayx_otp_off_setting(void)"),
           }
           for path, (before, after) in fixes.items():
-              if not path.is_file():
-                  raise SystemExit(f"Missing expected source: {path}")
               data = path.read_text()
               if data.count(before) != 1:
                   raise SystemExit(f"Expected one anchor in {path}: {before!r}")
               path.write_text(data.replace(before, after, 1))
           PY
-          git diff --check
+          git -C kernel diff --check
 
       - name: Configure original A13VE ROM defconfig
+        working-directory: kernel
         shell: bash
         run: |
           set -euxo pipefail
@@ -82,6 +86,7 @@ jobs:
           grep -E '^(CONFIG_(MODULES|MODVERSIONS|MODULES_USE_ELF_RELA|MODULE_UNLOAD|KALLSYMS|KALLSYMS_ALL|KSU|LOCALVERSION))=' out/.config >> "$GITHUB_WORKSPACE/abi-info.txt"
 
       - name: Build modules and export Module.symvers (never build Image.gz)
+        working-directory: kernel
         shell: bash
         run: |
           set -euxo pipefail
@@ -93,7 +98,7 @@ jobs:
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export LLVM=1 LLVM_IAS=1 KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
           set -o pipefail
-          make -j"$(nproc)" O=out modules 2>&1 | tee abi-build.log
+          make -j"$(nproc)" O=out modules 2>&1 | tee "$GITHUB_WORKSPACE/abi-build.log"
           test -s out/Module.symvers
           test -s out/include/generated/autoconf.h
           test -s out/include/generated/utsrelease.h
