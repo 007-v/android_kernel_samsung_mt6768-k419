@@ -1,0 +1,121 @@
+name: A13VE ABI export (no Image.gz)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  abi:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout exact kernel source
+        uses: actions/checkout@v4
+        with:
+          ref: 7da9426f14d954102489231002eb6a12509c509e
+          fetch-depth: 1
+
+      - name: Install build dependencies and Proton Clang
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache cpio flex git kmod libelf-dev libssl-dev rsync zip unzip wget curl ca-certificates gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler python3
+          mkdir -p "$HOME/toolchains"
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git "$HOME/toolchains/clang"
+          echo "$HOME/toolchains/clang/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch pinned KSU-Next and ABI build-only fixes
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git clone --depth=1 https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU-Next
+          git -C KernelSU-Next fetch --depth=1 origin e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
+          git -C KernelSU-Next checkout --detach e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
+          ln -s "$GITHUB_WORKSPACE/KernelSU-Next/kernel" drivers/kernelsu
+          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || sed -i '/^endmenu$/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          git clone --depth=1 https://github.com/elrhman730-wq/4.19-5.10.git module-builder
+          python3 module-builder/Patches/prepare_kernel_symvers_419.py
+          python3 - <<'PY'
+          from pathlib import Path
+          fixes = {
+              Path("drivers/misc/mediatek/connectivity/wlan/core/gen4m/mgmt/rlm_domain.c"): ("(uint16_t)NULL", "0"),
+              Path("drivers/misc/mediatek/imgsensor/src/common/v1/s5k4hayx_mipi_raw/s5k4hayxmipiraw_Sensor.c"): ("void s5k4hayx_otp_off_setting()", "void s5k4hayx_otp_off_setting(void)"),
+          }
+          for path, (before, after) in fixes.items():
+              if not path.is_file():
+                  raise SystemExit(f"Missing expected source: {path}")
+              data = path.read_text()
+              if data.count(before) != 1:
+                  raise SystemExit(f"Expected one anchor in {path}: {before!r}")
+              path.write_text(data.replace(before, after, 1))
+          PY
+          git diff --check
+
+      - name: Configure original A13VE ROM defconfig
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="$HOME/toolchains/clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64 CC=clang
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE64=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export LLVM=1 LLVM_IAS=1
+          make O=out a13ve_defconfig
+          sha="$(sha256sum out/.config | awk '{print $1}')"
+          echo "Defconfig SHA-256: $sha"
+          test "$sha" = "424f2d0fa459b330f31b3d74539a1af025def04def80f610537bb57a4040ca4d"
+          for option in MODULES MODVERSIONS MODULES_USE_ELF_RELA MODULE_UNLOAD KALLSYMS KSU ARM64 SMP PREEMPT; do
+            grep -q "^CONFIG_${option}=y$" out/.config
+          done
+          ! grep -q '^CONFIG_KALLSYMS_ALL=y$' out/.config
+          ! grep -q '^CONFIG_DEBUG_KERNEL=y$' out/.config
+          release="$(make -s O=out kernelrelease)"
+          test "$release" = "4.19.325-cip136-st20-legion-mt6768"
+          cp out/.config "$GITHUB_WORKSPACE/kernel.config"
+          printf 'kernelrelease=%s\nconfig_sha256=%s\n' "$release" "$sha" > "$GITHUB_WORKSPACE/abi-info.txt"
+          grep -E '^(CONFIG_(MODULES|MODVERSIONS|MODULES_USE_ELF_RELA|MODULE_UNLOAD|KALLSYMS|KALLSYMS_ALL|KSU|LOCALVERSION))=' out/.config >> "$GITHUB_WORKSPACE/abi-info.txt"
+
+      - name: Build modules and export Module.symvers (never build Image.gz)
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export PATH="$HOME/toolchains/clang/bin:$PATH"
+          export ARCH=arm64 SUBARCH=arm64 CC=clang
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE64=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          export LLVM=1 LLVM_IAS=1 KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
+          set -o pipefail
+          make -j"$(nproc)" O=out modules 2>&1 | tee abi-build.log
+          test -s out/Module.symvers
+          test -s out/include/generated/autoconf.h
+          test -s out/include/generated/utsrelease.h
+          test ! -s out/arch/arm64/boot/Image.gz
+          cp out/Module.symvers "$GITHUB_WORKSPACE/Module.symvers"
+          for symbol in module_layout printk; do
+            crc="$(awk -v sym="$symbol" '$2 == sym {print tolower($1)}' out/Module.symvers | tail -n1)"
+            test -n "$crc"
+            test "$crc" != "0x00000000"
+            printf '%s %s\n' "$symbol" "$crc" | tee -a "$GITHUB_WORKSPACE/abi-info.txt"
+          done
+          echo "No Image.gz was built." | tee -a "$GITHUB_WORKSPACE/abi-info.txt"
+
+      - name: Upload exact ABI artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: A13VE-4.19.325-exact-ABI-no-Image
+          path: |
+            Module.symvers
+            kernel.config
+            abi-info.txt
+            abi-build.log
+          if-no-files-found: ignore
+          compression-level: 0
