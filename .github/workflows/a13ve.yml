@@ -47,21 +47,109 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler
 
       # -----------------------------------------------------------------------
-      # KERNELSU-NEXT: sidex15 SUSFS-enabled legacy branch
+      # KERNELSU-NEXT: EXACT upstream legacy setup used by AlfCraft07
+      # Keep the official legacy driver tree; add only the SUSFS bridge below.
       # -----------------------------------------------------------------------
-      - name: Setup KernelSU-Next (SUSFS branch)
+      - name: Setup KernelSU-Next (official legacy)
         run: |
           set -euo pipefail
-          git clone --depth=1 --branch legacy-susfs-v2 https://github.com/sidex15/KernelSU-Next.git KernelSU-Next
+          curl -fL --retry 3 "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" -o "$RUNNER_TEMP/ksun-legacy-setup.sh"
+          bash "$RUNNER_TEMP/ksun-legacy-setup.sh" legacy
+
           test -s KernelSU-Next/kernel/Kconfig
-          grep -q 'config KSU_SUSFS' KernelSU-Next/kernel/Kconfig
-          grep -q 'susfs_init();' KernelSU-Next/kernel/core/init.c
-          grep -q 'SUSFS_MAGIC' KernelSU-Next/kernel/supercall/supercall.c
-          ln -s ../KernelSU-Next/kernel drivers/kernelsu
-          grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
-          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-          echo "KSUN SUSFS-enabled branch integrated:"
-          git -C KernelSU-Next rev-parse HEAD
+          test -L drivers/kernelsu
+          test "$(git -C KernelSU-Next remote get-url origin)" = "https://github.com/KernelSU-Next/KernelSU-Next"
+          test "$(git -C KernelSU-Next branch --show-current)" = "legacy"
+          test "$(readlink -f drivers/kernelsu)" = "$(readlink -f KernelSU-Next/kernel)"
+          grep -q '^config KSU$' KernelSU-Next/kernel/Kconfig
+          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          echo "Official KernelSU-Next legacy driver:"
+          git -C KernelSU-Next log -1 --format='%H %s'
+          echo "Driver source: $(readlink -f drivers/kernelsu)"
+
+      # -----------------------------------------------------------------------
+      # SUSFS bridge for the OFFICIAL legacy driver.
+      # Only the SUSFS Kconfig/API/init glue is ported; KSUN core driver files
+      # remain from KernelSU-Next's official legacy branch.
+      # -----------------------------------------------------------------------
+      - name: Add SUSFS bridge to official KSUN legacy
+        run: |
+          set -euo pipefail
+          KSUN_SUSFS_REF="d999a2aff11575c6e2f520129ecffb7c6058fb02"
+          BASE="https://raw.githubusercontent.com/sidex15/KernelSU-Next/$KSUN_SUSFS_REF/kernel"
+          curl -fL --retry 3 "$BASE/Kconfig" -o "$RUNNER_TEMP/ksun-susfs-Kconfig"
+          curl -fL --retry 3 "$BASE/core/init.c" -o "$RUNNER_TEMP/ksun-susfs-init.c"
+          curl -fL --retry 3 "$BASE/supercall/supercall.c" -o "$RUNNER_TEMP/ksun-susfs-supercall.c"
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          kconfig = Path("drivers/kernelsu/Kconfig")
+          source = kconfig.read_text()
+          upstream = Path("/tmp/unused")
+          susfs_source = Path(__import__("os").environ["RUNNER_TEMP"]) / "ksun-susfs-Kconfig"
+          extra = susfs_source.read_text()
+          marker = 'menu "KernelSU - SUSFS"'
+          if marker not in extra or marker in source:
+              raise SystemExit("KSUN SUSFS Kconfig source is missing or already patched")
+          block = marker + extra.split(marker, 1)[1].rsplit("endmenu", 1)[0]
+          if not source.rstrip().endswith("endmenu"):
+              raise SystemExit("Unexpected official legacy Kconfig layout")
+          source = source.rstrip()[:-len("endmenu")] + block + "endmenu\n"
+          kconfig.write_text(source)
+
+          init = Path("drivers/kernelsu/core/init.c")
+          source = init.read_text()
+          susfs_init = Path(__import__("os").environ["RUNNER_TEMP"]) / "ksun-susfs-init.c"
+          susfs_text = susfs_init.read_text()
+          if '#include <linux/susfs.h>' not in susfs_text or 'susfs_init();' not in susfs_text:
+              raise SystemExit("Pinned KSUN SUSFS init reference is incomplete")
+          include = '#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs.h>\n#endif // #ifdef CONFIG_KSU_SUSFS\n'
+          if include not in source:
+              anchor = '#include <linux/workqueue.h>\n'
+              if anchor not in source:
+                  raise SystemExit("Cannot locate official legacy init include anchor")
+              source = source.replace(anchor, anchor + include, 1)
+          call_anchor = '\t\tksu_syscall_hook_manager_init();\n\n\t\tksu_ksud_init();'
+          call = '\t\tksu_syscall_hook_manager_init();\n\n#ifdef CONFIG_KSU_SUSFS\n\t\tsusfs_init();\n#endif // #ifdef CONFIG_KSU_SUSFS\n\n\t\tksu_ksud_init();'
+          if 'susfs_init();' not in source:
+              if call_anchor not in source:
+                  raise SystemExit("Cannot locate official legacy init sequence for SUSFS initialization")
+              source = source.replace(call_anchor, call, 1)
+          init.write_text(source)
+
+          supercall = Path("drivers/kernelsu/supercall/supercall.c")
+          source = supercall.read_text()
+          susfs_supercall = Path(__import__("os").environ["RUNNER_TEMP"]) / "ksun-susfs-supercall.c"
+          ref = susfs_supercall.read_text()
+          begin = '#ifdef CONFIG_KSU_SUSFS\n    // If magic2 is susfs and current process is root'
+          end = '#endif // #ifdef CONFIG_KSU_SUSFS'
+          if begin not in ref:
+              raise SystemExit("Pinned SUSFS supercall bridge was not found")
+          section = ref.split(begin, 1)[1].split(end, 1)[0]
+          bridge = begin + section + end + '\n\n'
+          if 'SUSFS_MAGIC' not in source:
+              anchor = '#include <linux/utsname.h>'
+              if anchor not in source:
+                  raise SystemExit("Cannot locate official legacy supercall include anchor")
+              source = source.replace(anchor, anchor + '\n#ifdef CONFIG_KSU_SUSFS\n#include <linux/namei.h>\n#include <linux/susfs.h>\n#endif // #ifdef CONFIG_KSU_SUSFS', 1)
+              fn = 'int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,'
+              pos = source.find(fn)
+              if pos < 0:
+                  raise SystemExit("Cannot locate official legacy sys_reboot handler")
+              brace = source.find('{', pos)
+              debug = source.find('#ifdef CONFIG_KSU_DEBUG', brace)
+              if brace < 0 or debug < 0:
+                  raise SystemExit("Unexpected official legacy sys_reboot handler layout")
+              source = source[:debug] + bridge + source[debug:]
+          supercall.write_text(source)
+          PY
+
+          grep -q '^config KSU_SUSFS$' drivers/kernelsu/Kconfig
+          grep -q 'susfs_init();' drivers/kernelsu/core/init.c
+          grep -q 'SUSFS_MAGIC' drivers/kernelsu/supercall/supercall.c
+          echo "Official legacy KSUN driver retained; SUSFS Kconfig, init and supercall bridge added."
 
       - name: Setup AnyKernel3
         run: |
