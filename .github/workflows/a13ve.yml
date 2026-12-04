@@ -213,16 +213,50 @@ jobs:
           patch --batch --forward --fuzz=3 -p1 < "$SUSFS_PATCH" 2>&1 | tee susfs-patch.log
           PATCH_STATUS=${PIPESTATUS[0]}
           set -e
+
+          # The pinned SUSFS 4.19 patch targets the pre-fs_context vfs_kern_mount().
+          # This device tree has the fs_context API, so transplant that one mount
+          # allocation hook into its equivalent vfs_create_mount() allocation site.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          ns = Path("fs/namespace.c")
+          rej = Path("fs/namespace.c.rej")
+          source = ns.read_text()
+          if rej.exists():
+              rejected = rej.read_text()
+              if "vfs_kern_mount" not in rejected or "susfs_alloc_non_unshare_ksu_vfsmnt" not in rejected:
+                  raise SystemExit("Unexpected SUSFS reject; refusing an unreviewed compatibility workaround")
+              if source.count("mnt = alloc_vfsmnt(fc->source ?: \"none\");") != 1:
+                  raise SystemExit("Cannot uniquely locate fs_context vfs_create_mount allocation")
+              if "static struct mount *susfs_alloc_non_unshare_ksu_vfsmnt" not in source:
+                  raise SystemExit("SUSFS fake-mount allocator was not applied")
+              anchor = '\tmnt = alloc_vfsmnt(fc->source ?: "none");'
+              replacement = (
+                  '#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\\n'
+                  '\tif (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted) &&\\n'
+                  '\t    susfs_is_current_ksu_domain())\\n'
+                  '\t\tmnt = susfs_alloc_non_unshare_ksu_vfsmnt(fc->source ?: "none");\\n'
+                  '\telse\\n'
+                  '#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\\n'
+                  '\t\tmnt = alloc_vfsmnt(fc->source ?: "none");'
+              ).replace('\\n', '\\n')
+              source = source.replace(anchor, replacement, 1)
+              ns.write_text(source)
+              rej.unlink()
+              print("Adapted SUSFS mount allocation from legacy vfs_kern_mount to this tree's fs_context vfs_create_mount")
+          elif PATCH_STATUS != 0:
+              raise SystemExit(f"SUSFS patch exited {PATCH_STATUS} without the one reviewed fs_context reject")
+          PY
+
           find . -type f -name '*.rej' -not -path './.git/*' -print > "$RUNNER_TEMP/susfs-rejects.txt"
-          if [ "$PATCH_STATUS" -ne 0 ] || [ -s "$RUNNER_TEMP/susfs-rejects.txt" ]; then
-            echo "::error::SUSFS v2.4.0 has unresolved kernel hunks; refusing to compile a partially patched kernel."
-            while IFS= read -r rej; do
-              echo "===== $rej ====="
-              cat "$rej"
-            done < "$RUNNER_TEMP/susfs-rejects.txt"
-            tar -czf susfs-rejects.tar.gz -T "$RUNNER_TEMP/susfs-rejects.txt" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/susfs-rejects.txt" ]; then
+            echo "::error::SUSFS v2.4.0 still has unresolved hunks."
+            cat "$RUNNER_TEMP/susfs-rejects.txt"
             exit 1
           fi
+          grep -q 'susfs_alloc_non_unshare_ksu_vfsmnt(fc->source ?: "none")' fs/namespace.c
+          grep -q 'susfs_is_current_ksu_domain()' fs/namespace.c
           grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
           grep -q 'obj-.*CONFIG_KSU_SUSFS.*susfs.o' fs/Makefile
           grep -q 'config KSU_SUSFS' drivers/kernelsu/Kconfig
