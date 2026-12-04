@@ -282,10 +282,10 @@ jobs:
 
           path = Path("fs/namespace.c")
           source = path.read_text()
-          misplaced, count = re.subn(
-              r'(?m)^[ \t]*#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n'
-              r'[ \t]*copy_flags \|= CL_COPY_MNT_NS;\n'
-              r'[ \t]*#endif[ \t]*\n?',
+          # Patch fuzz can leave the assignment with altered preprocessor context.
+          # Remove every occurrence, then add one canonical assignment in copy_mnt_ns.
+          source, count = re.subn(
+              r'(?m)^[ \\t]*copy_flags \\|= CL_COPY_MNT_NS;[ \\t]*(?:\\n|$)',
               '',
               source,
           )
@@ -293,8 +293,6 @@ jobs:
               '\tif (user_ns != ns->user_ns)\n'
               '\t\tcopy_flags |= CL_SHARED_TO_SLAVE | CL_UNPRIVILEGED;'
           )
-          if misplaced.count('copy_flags |= CL_COPY_MNT_NS;') != 0:
-              raise SystemExit("Failed to remove the fuzzed CL_COPY_MNT_NS insertion")
           if source.count(anchor) != 1:
               raise SystemExit("Cannot uniquely locate copy_mnt_ns copy_flags initialization")
           source = source.replace(
