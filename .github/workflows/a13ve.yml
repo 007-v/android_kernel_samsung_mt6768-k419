@@ -232,6 +232,41 @@ jobs:
           SUSFS_PATCH_URL="https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/6b99f9104903d6ba7d785210df5f7b4ecce27308/Patches/Patch/susfs_patch_to_4.19.patch"
           curl -fL --retry 3 "$SUSFS_PATCH_URL" -o "$SUSFS_PATCH"
           grep -q 'SUSFS_VERSION "v2.4.0"' "$SUSFS_PATCH"
+
+          # This upstream hunk assumes the older copy_mnt_ns() line numbers.
+          # With this tree's added namespace code, patch --fuzz can place the
+          # CL_COPY_MNT_NS assignment in an unrelated function (copy_flags is
+          # then out of scope). Drop ONLY that one hunk here; the validated
+          # canonical insertion below adds it at the real copy_mnt_ns() anchor.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path(__import__("os").environ["RUNNER_TEMP"]) / "susfs_patch_to_4.19.patch"
+          lines = path.read_text().splitlines(keepends=True)
+          out = []
+          i = 0
+          removed = 0
+          while i < len(lines):
+              if lines[i].startswith("@@"):
+                  j = i + 1
+                  while j < len(lines) and not lines[j].startswith(("@@", "diff --git ")):
+                      j += 1
+                  hunk = lines[i:j]
+                  if any(line.startswith("+") and "copy_flags |= CL_COPY_MNT_NS;" in line for line in hunk):
+                      removed += 1
+                  else:
+                      out.extend(hunk)
+                  i = j
+              else:
+                  out.append(lines[i])
+                  i += 1
+          if removed != 1:
+              raise SystemExit(f"Expected to remove exactly one CL_COPY_MNT_NS hunk, removed {removed}")
+          path.write_text("".join(out))
+          print("Removed upstream fuzzy namespace-flag hunk; workflow will insert it at the verified function anchor.")
+          PY
+
           echo "Applying pinned SUSFS v2.4.0 Linux 4.19 kernel port..."
           set +e
           patch --batch --forward --fuzz=3 -p1 < "$SUSFS_PATCH" 2>&1 | tee susfs-patch.log
