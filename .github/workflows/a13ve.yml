@@ -233,14 +233,14 @@ jobs:
                   raise SystemExit("SUSFS fake-mount allocator was not applied")
               anchor = '\tmnt = alloc_vfsmnt(fc->source ?: "none");'
               replacement = (
-                  '#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\\n'
-                  '\tif (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted) &&\\n'
-                  '\t    susfs_is_current_ksu_domain())\\n'
-                  '\t\tmnt = susfs_alloc_non_unshare_ksu_vfsmnt(fc->source ?: "none");\\n'
-                  '\telse\\n'
-                  '#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\\n'
+                  '#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n'
+                  '\tif (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted) &&\n'
+                  '\t    susfs_is_current_ksu_domain())\n'
+                  '\t\tmnt = susfs_alloc_non_unshare_ksu_vfsmnt(fc->source ?: "none");\n'
+                  '\telse\n'
+                  '#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n'
                   '\t\tmnt = alloc_vfsmnt(fc->source ?: "none");'
-              ).replace('\\n', '\\n')
+              )
               source = source.replace(anchor, replacement, 1)
               ns.write_text(source)
               rej.unlink()
