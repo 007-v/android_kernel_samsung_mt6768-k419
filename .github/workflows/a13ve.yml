@@ -47,20 +47,21 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu device-tree-compiler
 
       # -----------------------------------------------------------------------
-      # KERNELSU-NEXT: Using Legacy Setup Script
+      # KERNELSU-NEXT: sidex15 SUSFS-enabled legacy branch
       # -----------------------------------------------------------------------
-      - name: Setup KernelSU-Next
+      - name: Setup KernelSU-Next (SUSFS branch)
         run: |
-          echo "=========================================="
-          echo "KernelSU-Next Setup (Legacy)"
-          echo "=========================================="
-          
-          # Download and run KernelSU-Next legacy setup script
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s legacy
-          
-          echo "=========================================="
-          echo "✓ KernelSU-Next setup complete"
-          echo "=========================================="
+          set -euo pipefail
+          git clone --depth=1 --branch legacy-susfs-v2 https://github.com/sidex15/KernelSU-Next.git KernelSU-Next
+          test -s KernelSU-Next/kernel/Kconfig
+          grep -q 'config KSU_SUSFS' KernelSU-Next/kernel/Kconfig
+          grep -q 'susfs_init();' KernelSU-Next/kernel/core/init.c
+          grep -q 'SUSFS_MAGIC' KernelSU-Next/kernel/supercall/supercall.c
+          ln -s ../KernelSU-Next/kernel drivers/kernelsu
+          grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/^endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          echo "KSUN SUSFS-enabled branch integrated:"
+          git -C KernelSU-Next rev-parse HEAD
 
       - name: Setup AnyKernel3
         run: |
@@ -110,37 +111,36 @@ jobs:
           chmod +x anykernel.sh
 
       # -----------------------------------------------------------------------
-      # SUSFS: Official non-GKI Linux 4.19 branch (v1.5.5)
+      # SUSFS v2.4.0: Non-GKI Linux 4.19 port by JackA1ltman
       # -----------------------------------------------------------------------
-      - name: Integrate SUSFS v1.5.5 (Linux 4.19)
+      - name: Integrate SUSFS v2.4.0 (Linux 4.19)
         run: |
           set -euo pipefail
-          SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
-          git clone --depth=1 --single-branch --branch kernel-4.19 https://gitlab.com/simonpunk/susfs4ksu.git "$SUSFS_DIR"
-
-          echo "Checking official SUSFS 4.19 patch and payload..."
-          test -s "$SUSFS_DIR/kernel_patches/50_add_susfs_in_kernel-4.19.patch"
-          test -s "$SUSFS_DIR/kernel_patches/fs/susfs.c"
-          test -s "$SUSFS_DIR/kernel_patches/include/linux/susfs.h"
-          test -s "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
-
-          cp "$SUSFS_DIR/kernel_patches/fs/susfs.c" fs/susfs.c
-          cp "$SUSFS_DIR/kernel_patches/include/linux/susfs.h" include/linux/susfs.h
-          cp "$SUSFS_DIR/kernel_patches/50_add_susfs_in_kernel-4.19.patch" ./susfs-kernel-4.19.patch
-          patch --batch --forward --dry-run -p1 < susfs-kernel-4.19.patch
-          patch --batch --forward -p1 < susfs-kernel-4.19.patch
-
-          # The legacy SUSFS integration patch targets the KernelSU source root.
-          KSU_DIR="drivers/kernelsu"
-          test -d "$KSU_DIR/kernel"
-          cp "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" "$KSU_DIR/susfs-enable-ksu.patch"
-          patch --batch --forward --dry-run -d "$KSU_DIR" -p1 < "$KSU_DIR/susfs-enable-ksu.patch"
-          patch --batch --forward -d "$KSU_DIR" -p1 < "$KSU_DIR/susfs-enable-ksu.patch"
-
-          echo "Verifying SUSFS source integration..."
-          grep -Rqs 'SUSFS_VERSION "v1.5.5"' fs include/linux
-          grep -q 'CONFIG_KSU_SUSFS' drivers/kernelsu/kernel/Kconfig
-          echo "SUSFS v1.5.5 kernel and KernelSU patches applied successfully."
+          SUSFS_PATCH="$RUNNER_TEMP/susfs_patch_to_4.19.patch"
+          SUSFS_PATCH_URL="https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/6b99f9104903d6ba7d785210df5f7b4ecce27308/Patches/Patch/susfs_patch_to_4.19.patch"
+          curl -fL --retry 3 "$SUSFS_PATCH_URL" -o "$SUSFS_PATCH"
+          grep -q 'SUSFS_VERSION "v2.4.0"' "$SUSFS_PATCH"
+          echo "Applying pinned SUSFS v2.4.0 Linux 4.19 kernel port..."
+          set +e
+          patch --batch --forward --fuzz=3 -p1 < "$SUSFS_PATCH" 2>&1 | tee susfs-patch.log
+          PATCH_STATUS=${PIPESTATUS[0]}
+          set -e
+          find . -type f -name '*.rej' -not -path './.git/*' -print > "$RUNNER_TEMP/susfs-rejects.txt"
+          if [ "$PATCH_STATUS" -ne 0 ] || [ -s "$RUNNER_TEMP/susfs-rejects.txt" ]; then
+            echo "::error::SUSFS v2.4.0 has unresolved kernel hunks; refusing to compile a partially patched kernel."
+            while IFS= read -r rej; do
+              echo "===== $rej ====="
+              cat "$rej"
+            done < "$RUNNER_TEMP/susfs-rejects.txt"
+            tar -czf susfs-rejects.tar.gz -T "$RUNNER_TEMP/susfs-rejects.txt" 2>/dev/null || true
+            exit 1
+          fi
+          grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
+          grep -q 'obj-.*CONFIG_KSU_SUSFS.*susfs.o' fs/Makefile
+          grep -q 'config KSU_SUSFS' drivers/kernelsu/kernel/Kconfig
+          grep -q 'susfs_init();' drivers/kernelsu/kernel/core/init.c
+          grep -q 'SUSFS_MAGIC' drivers/kernelsu/kernel/supercall/supercall.c
+          echo "SUSFS v2.4.0 kernel core and KSUN control interface are present."
 
       # -----------------------------------------------------------------------
       # BUILD LOGIC: Extracted directly from LineageOS kernel.mk
@@ -177,10 +177,17 @@ jobs:
           echo "--> Compiling Image.gz..."
           set -o pipefail
           make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
-          scripts/config --file out/.config -e KSU -e KSU_SUSFS
+          scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK
+          for symbol in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SUS_MAP KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_PRIORITY_UID_FILTER; do
+            if grep -q "^config ${symbol}$" drivers/kernelsu/kernel/Kconfig; then
+              scripts/config --file out/.config -e "${symbol}"
+            fi
+          done
           make O=out olddefconfig
           grep -q '^CONFIG_KSU=y' out/.config
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          grep -q '^CONFIG_THREAD_INFO_IN_TASK=y' out/.config
+          grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
           make O=out -j$(nproc) Image.gz 2>&1 | tee build.log
           BUILD_STATUS=$?
           
@@ -261,6 +268,16 @@ jobs:
         with:
           path: ${{ env.ZIPNAME }}
           archive: false
+
+      - name: Upload SUSFS Patch Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: susfs-patch-diagnostics
+          path: |
+            susfs-patch.log
+            susfs-rejects.tar.gz
+          if-no-files-found: ignore
 
       - name: Upload Build Log (Debug)
         if: always()
