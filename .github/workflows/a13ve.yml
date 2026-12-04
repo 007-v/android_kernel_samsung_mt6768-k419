@@ -273,6 +273,44 @@ jobs:
               raise SystemExit(f"SUSFS patch exited {PATCH_STATUS} without the one reviewed fs_context reject")
           PY
 
+          # The pinned 4.19 patch uses a different namespace.c layout and --fuzz
+          # can place CL_COPY_MNT_NS in the wrong function. Relocate it explicitly
+          # into copy_mnt_ns(), where copy_flags is declared and initialized.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("fs/namespace.c")
+          source = path.read_text()
+          misplaced, count = re.subn(
+              r'(?m)^[ \t]*#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n'
+              r'[ \t]*copy_flags \|= CL_COPY_MNT_NS;\n'
+              r'[ \t]*#endif[ \t]*\n?',
+              '',
+              source,
+          )
+          anchor = (
+              '\tif (user_ns != ns->user_ns)\n'
+              '\t\tcopy_flags |= CL_SHARED_TO_SLAVE | CL_UNPRIVILEGED;'
+          )
+          if misplaced.count(anchor) != 0:
+              raise SystemExit("Unexpected namespace patch normalization state")
+          if source.count(anchor) != 1:
+              raise SystemExit("Cannot uniquely locate copy_mnt_ns copy_flags initialization")
+          source = source.replace(
+              anchor,
+              anchor + '\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n'
+              '\tcopy_flags |= CL_COPY_MNT_NS;\n#endif',
+              1,
+          )
+          if source.count('copy_flags |= CL_COPY_MNT_NS;') != 1:
+              raise SystemExit("CL_COPY_MNT_NS must occur exactly once")
+          if source.index('copy_flags |= CL_COPY_MNT_NS;') < source.index('struct mnt_namespace *copy_mnt_ns'):
+              raise SystemExit("CL_COPY_MNT_NS landed outside copy_mnt_ns")
+          path.write_text(source)
+          print(f"Placed CL_COPY_MNT_NS in copy_mnt_ns (removed {count} fuzzed insertion(s))")
+          PY
+
           find . -type f -name '*.rej' -not -path './.git/*' -print > "$RUNNER_TEMP/susfs-rejects.txt"
           if [ -s "$RUNNER_TEMP/susfs-rejects.txt" ]; then
             echo "::error::SUSFS v2.4.0 still has unresolved hunks."
