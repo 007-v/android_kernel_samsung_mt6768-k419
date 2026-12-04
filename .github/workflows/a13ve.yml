@@ -225,9 +225,9 @@ jobs:
           fi
           grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
           grep -q 'obj-.*CONFIG_KSU_SUSFS.*susfs.o' fs/Makefile
-          grep -q 'config KSU_SUSFS' drivers/kernelsu/kernel/Kconfig
-          grep -q 'susfs_init();' drivers/kernelsu/kernel/core/init.c
-          grep -q 'SUSFS_MAGIC' drivers/kernelsu/kernel/supercall/supercall.c
+          grep -q 'config KSU_SUSFS' drivers/kernelsu/Kconfig
+          grep -q 'susfs_init();' drivers/kernelsu/core/init.c
+          grep -q 'SUSFS_MAGIC' drivers/kernelsu/supercall/supercall.c
           echo "SUSFS v2.4.0 kernel core and KSUN control interface are present."
 
       # -----------------------------------------------------------------------
@@ -267,7 +267,7 @@ jobs:
           make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
           scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK
           for symbol in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SUS_MAP KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_PRIORITY_UID_FILTER; do
-            if grep -q "^config ${symbol}$" drivers/kernelsu/kernel/Kconfig; then
+            if grep -q "^config ${symbol}$" drivers/kernelsu/Kconfig; then
               scripts/config --file out/.config -e "${symbol}"
             fi
           done
