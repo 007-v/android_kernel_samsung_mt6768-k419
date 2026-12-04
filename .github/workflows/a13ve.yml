@@ -122,12 +122,29 @@ jobs:
           source = supercall.read_text()
           susfs_supercall = Path(__import__("os").environ["RUNNER_TEMP"]) / "ksun-susfs-supercall.c"
           ref = susfs_supercall.read_text()
-          begin = '#ifdef CONFIG_KSU_SUSFS\n    // If magic2 is susfs and current process is root'
-          end = '#endif // #ifdef CONFIG_KSU_SUSFS'
+          begin = '#ifdef CONFIG_KSU_SUSFS\\n    // If magic2 is susfs and current process is root'
           if begin not in ref:
               raise SystemExit("Pinned SUSFS supercall bridge was not found")
-          section = ref.split(begin, 1)[1].split(end, 1)[0]
-          bridge = begin + section + end + '\n\n'
+          # Find the matching outer #endif while accounting for nested
+          # SUS_PATH / SUS_MOUNT / SUS_KSTAT and other feature conditionals.
+          lines = ref.splitlines(keepends=True)
+          start = next((i for i in range(len(lines)) if ''.join(lines[i:i+2]) == begin), -1)
+          if start < 0:
+              raise SystemExit("Cannot locate start of pinned SUSFS supercall bridge")
+          depth = 0
+          finish = -1
+          for i in range(start, len(lines)):
+              directive = lines[i].lstrip()
+              if directive.startswith(('#if ', '#ifdef ', '#ifndef ')):
+                  depth += 1
+              elif directive.startswith('#endif'):
+                  depth -= 1
+                  if depth == 0:
+                      finish = i
+                      break
+          if finish < 0:
+              raise SystemExit("SUSFS supercall preprocessor block is unbalanced")
+          bridge = ''.join(lines[start:finish + 1]) + '\\n\\n'
           if 'SUSFS_MAGIC' not in source:
               anchor = '#include <linux/utsname.h>'
               if anchor not in source:
