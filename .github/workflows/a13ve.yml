@@ -110,6 +110,39 @@ jobs:
           chmod +x anykernel.sh
 
       # -----------------------------------------------------------------------
+      # SUSFS: Official non-GKI Linux 4.19 branch (v1.5.5)
+      # -----------------------------------------------------------------------
+      - name: Integrate SUSFS v1.5.5 (Linux 4.19)
+        run: |
+          set -euo pipefail
+          SUSFS_DIR="$RUNNER_TEMP/susfs4ksu"
+          git clone --depth=1 --single-branch --branch kernel-4.19 https://gitlab.com/simonpunk/susfs4ksu.git "$SUSFS_DIR"
+
+          echo "Checking official SUSFS 4.19 patch and payload..."
+          test -s "$SUSFS_DIR/kernel_patches/50_add_susfs_in_kernel-4.19.patch"
+          test -s "$SUSFS_DIR/kernel_patches/fs/susfs.c"
+          test -s "$SUSFS_DIR/kernel_patches/include/linux/susfs.h"
+          test -s "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch"
+
+          cp "$SUSFS_DIR/kernel_patches/fs/susfs.c" fs/susfs.c
+          cp "$SUSFS_DIR/kernel_patches/include/linux/susfs.h" include/linux/susfs.h
+          cp "$SUSFS_DIR/kernel_patches/50_add_susfs_in_kernel-4.19.patch" ./susfs-kernel-4.19.patch
+          patch --batch --forward --dry-run -p1 < susfs-kernel-4.19.patch
+          patch --batch --forward -p1 < susfs-kernel-4.19.patch
+
+          # The legacy SUSFS integration patch targets the KernelSU source root.
+          KSU_DIR="drivers/kernelsu"
+          test -d "$KSU_DIR/kernel"
+          cp "$SUSFS_DIR/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch" "$KSU_DIR/susfs-enable-ksu.patch"
+          patch --batch --forward --dry-run -d "$KSU_DIR" -p1 < "$KSU_DIR/susfs-enable-ksu.patch"
+          patch --batch --forward -d "$KSU_DIR" -p1 < "$KSU_DIR/susfs-enable-ksu.patch"
+
+          echo "Verifying SUSFS source integration..."
+          grep -Rqs 'SUSFS_VERSION "v1.5.5"' fs include/linux
+          grep -q 'CONFIG_KSU_SUSFS' drivers/kernelsu/kernel/Kconfig
+          echo "SUSFS v1.5.5 kernel and KernelSU patches applied successfully."
+
+      # -----------------------------------------------------------------------
       # BUILD LOGIC: Extracted directly from LineageOS kernel.mk
       # -----------------------------------------------------------------------
       - name: Compile Kernel
@@ -143,7 +176,12 @@ jobs:
           echo "--> Building kernel..."
           echo "--> Compiling Image.gz..."
           set -o pipefail
-          make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y -j$(nproc) Image.gz 2>&1 | tee build.log
+          make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
+          scripts/config --file out/.config -e KSU -e KSU_SUSFS
+          make O=out olddefconfig
+          grep -q '^CONFIG_KSU=y' out/.config
+          grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          make O=out -j$(nproc) Image.gz 2>&1 | tee build.log
           BUILD_STATUS=$?
           
           if [ $BUILD_STATUS -ne 0 ]; then
