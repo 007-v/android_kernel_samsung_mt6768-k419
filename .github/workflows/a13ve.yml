@@ -122,7 +122,7 @@ jobs:
           source = supercall.read_text()
           susfs_supercall = Path(__import__("os").environ["RUNNER_TEMP"]) / "ksun-susfs-supercall.c"
           ref = susfs_supercall.read_text()
-          begin = '#ifdef CONFIG_KSU_SUSFS\\n    // If magic2 is susfs and current process is root'
+          begin = '#ifdef CONFIG_KSU_SUSFS\n    // If magic2 is susfs and current process is root'
           if begin not in ref:
               raise SystemExit("Pinned SUSFS supercall bridge was not found")
           # Find the matching outer #endif while accounting for nested
@@ -144,7 +144,7 @@ jobs:
                       break
           if finish < 0:
               raise SystemExit("SUSFS supercall preprocessor block is unbalanced")
-          bridge = ''.join(lines[start:finish + 1]) + '\\n\\n'
+          bridge = ''.join(lines[start:finish + 1]) + '\n\n'
           if 'SUSFS_MAGIC' not in source:
               anchor = '#include <linux/utsname.h>'
               if anchor not in source:
