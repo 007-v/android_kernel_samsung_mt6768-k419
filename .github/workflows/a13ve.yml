@@ -148,7 +148,8 @@ jobs:
           grep -q '^config KSU_SUSFS$' drivers/kernelsu/Kconfig
           grep -q 'susfs_init();' drivers/kernelsu/core/init.c
           grep -q 'SUSFS_MAGIC' drivers/kernelsu/supercall/supercall.c
-          echo "Official legacy KSUN driver retained; SUSFS Kconfig, init and supercall bridge added."
+          echo "Official KernelSU-Next legacy driver retained; SUSFS Kconfig, init and supercall bridge added."
+          echo "KSUN legacy source commit: $(git -C KernelSU-Next rev-parse HEAD)"
 
       - name: Setup AnyKernel3
         run: |
