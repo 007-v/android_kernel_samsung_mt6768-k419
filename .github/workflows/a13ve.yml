@@ -128,7 +128,14 @@ jobs:
           # Find the matching outer #endif while accounting for nested
           # SUS_PATH / SUS_MOUNT / SUS_KSTAT and other feature conditionals.
           lines = ref.splitlines(keepends=True)
-          start = next((i for i in range(len(lines)) if ''.join(lines[i:i+2]) == begin), -1)
+          # Match logical lines after stripping line endings; joining keepends=True
+          # also includes the second line's trailing newline and can never equal begin.
+          marker_lines = [part.strip() for part in begin.splitlines()]
+          start = next(
+              (i for i in range(len(lines) - len(marker_lines) + 1)
+               if [part.strip() for part in lines[i:i + len(marker_lines)]] == marker_lines),
+              -1,
+          )
           if start < 0:
               raise SystemExit("Cannot locate start of pinned SUSFS supercall bridge")
           depth = 0
