@@ -3,7 +3,7 @@ name: Galaxy A13 (SM-A137F) Build
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master", "copilot/**" ]
+    branches: [ "main", "master", "legion-mt6768", "copilot/**" ]
 
 jobs:
   build:
