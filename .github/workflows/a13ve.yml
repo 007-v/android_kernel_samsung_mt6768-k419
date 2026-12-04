@@ -164,7 +164,7 @@ jobs:
           setup_pattern = re.compile(
               r'void setup_ksu_cred\(void\)\s*\{\s*'
               r'if \(ksu_cred && transive_to_domain\(KERNEL_SU_CONTEXT, ksu_cred, false\)\) \{\s*'
-              r'pr_err\("setup ksu cred failed\\n"\);\s*\}\s*\}'
+              r'pr_err\("setup ksu cred failed\\.\\n"\);\s*\}\s*\}'
           )
           setup_replacement = """void setup_ksu_cred(void)
           {
