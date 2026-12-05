@@ -189,7 +189,7 @@ jobs:
           # Official KSUN legacy uses out_reset_avc; the SUSFS fork used
           # out_flush. Match either label and insert after AVC reset.
           rules_match = re.search(
-              r'(?m)^(?:out_reset_avc|out_flush):\\n[ \\t]*smp_mb\\(\\);\\n[ \\t]*reset_avc_cache\\(\\);',
+              r'(?m)^(?:out_reset_avc|out_flush):\n[ \t]*smp_mb\(\);\n[ \t]*reset_avc_cache\(\);',
               rules_source,
           )
           if "susfs_set_zygote_sid();" not in rules_source:
