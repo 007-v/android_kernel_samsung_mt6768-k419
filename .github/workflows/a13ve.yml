@@ -505,7 +505,7 @@ jobs:
           echo "--> Building kernel..."
           echo "--> Compiling Image.gz..."
           set -o pipefail
-          make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
+          make O=out a13ve_defconfig HOSTCC="/usr/bin/gcc -B/usr/bin" HOSTLD=/usr/bin/ld KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
           scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK -e KALLSYMS -e KALLSYMS_ALL
           # TRY_UMOUNT is deprecated in SUSFS 2.4.0 and its old bridge API
           # is not implemented by the official KSUN legacy driver.
@@ -527,7 +527,7 @@ jobs:
           # subdirectory selected by drivers/Makefile; its composite kernelsu.o
           # is not a standalone top-level make goal on this 4.19 tree.
           set +e
-          make O=out -j$(nproc) Image.gz 2>&1 | tee build.log
+          make O=out HOSTCC="/usr/bin/gcc -B/usr/bin" HOSTLD=/usr/bin/ld -j$(nproc) Image.gz 2>&1 | tee build.log
           BUILD_STATUS=$?
           set -e
 
