@@ -186,13 +186,18 @@ jobs:
           rules = Path("drivers/kernelsu/selinux/rules.c")
           rules_source = rules.read_text()
           import re
-          rules_match = re.search(r'(?m)^out_flush:\n[ \t]*smp_mb\(\);\n[ \t]*reset_avc_cache\(\);', rules_source)
+          # Official KSUN legacy uses out_reset_avc; the SUSFS fork used
+          # out_flush. Match either label and insert after AVC reset.
+          rules_match = re.search(
+              r'(?m)^(?:out_reset_avc|out_flush):\\n[ \\t]*smp_mb\\(\\);\\n[ \\t]*reset_avc_cache\\(\\);',
+              rules_source,
+          )
           if "susfs_set_zygote_sid();" not in rules_source:
               if not rules_match:
-                  raise SystemExit("Cannot locate official KSUN SELinux policy out_flush anchor")
+                  raise SystemExit("Cannot locate official KSUN SELinux AVC-reset anchor (out_reset_avc/out_flush)")
               rules_calls = rules_match.group(0) + """
           #ifdef CONFIG_KSU_SUSFS
-              // Initialize SUSFS SELinux SIDs after the policy update.
+              // Cache SUSFS SIDs only after the SELinux policy and AVC cache are updated.
               susfs_set_priv_app_sid();
               susfs_set_init_sid();
               susfs_set_ksu_sid();
@@ -202,14 +207,9 @@ jobs:
               rules_source = rules_source[:rules_match.start()] + rules_calls + rules_source[rules_match.end():]
               rules.write_text(rules_source)
 
-          if "susfs_set_zygote_sid();" not in rules_source:
-              if rules_source.count(rules_anchor) != 1:
-                  raise SystemExit("Cannot locate unique official KSUN SELinux policy out_flush anchor")
-              rules_source = rules_source.replace(rules_anchor, rules_calls, 1)
-              rules.write_text(rules_source)
+          # Keep setup_ksu_cred() unchanged: SID helpers must run only after
+          # the SELinux policy is loaded and its AVC cache has been reset.
 
-          # The upstream implementation deliberately leaves setup_ksu_cred()
-          # unchanged; do not call SID helpers before their policy is loaded.
 
 
           supercall = Path("drivers/kernelsu/supercall/supercall.c")
