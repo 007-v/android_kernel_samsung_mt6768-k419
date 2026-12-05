@@ -8,8 +8,7 @@ on:
 jobs:
   build:
     name: Build Kernel (LineageOS Logic)
-    # KPatch-Next kptools requires GLIBC_2.38; Ubuntu 24.04 provides GLIBC 2.39.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
 
@@ -28,7 +27,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/toolchains/clang
-          key: ${{ runner.os }}-proton-clang-v2
+          key: ${{ runner.os }}-proton-clang-v1
 
       - name: Setup Proton Clang
         if: steps.cache-clang.outputs.cache-hit != 'true'
@@ -486,7 +485,6 @@ jobs:
           # Use neutral kernel build metadata; never expose the ephemeral Actions runner hostname.
           export KBUILD_BUILD_USER=builder
           export KBUILD_BUILD_HOST=localhost
-          export KBUILD_BUILD_VERSION=1
           
           # Flags found in kernel.mk
           export LLVM=1
@@ -505,7 +503,7 @@ jobs:
           echo "--> Building kernel..."
           echo "--> Compiling Image.gz..."
           set -o pipefail
-          make O=out a13ve_defconfig HOSTCC="/usr/bin/gcc -B/usr/bin" HOSTLD=/usr/bin/ld KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
+          make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
           scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK -e KALLSYMS -e KALLSYMS_ALL
           # TRY_UMOUNT is deprecated in SUSFS 2.4.0 and its old bridge API
           # is not implemented by the official KSUN legacy driver.
@@ -527,7 +525,7 @@ jobs:
           # subdirectory selected by drivers/Makefile; its composite kernelsu.o
           # is not a standalone top-level make goal on this 4.19 tree.
           set +e
-          make O=out HOSTCC="/usr/bin/gcc -B/usr/bin" HOSTLD=/usr/bin/ld -j$(nproc) Image.gz 2>&1 | tee build.log
+          make O=out -j$(nproc) Image.gz 2>&1 | tee build.log
           BUILD_STATUS=$?
           set -e
 
