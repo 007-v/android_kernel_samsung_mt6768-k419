@@ -8,7 +8,8 @@ on:
 jobs:
   build:
     name: Build Kernel (LineageOS Logic)
-    runs-on: ubuntu-22.04
+    # KPatch-Next kptools requires GLIBC_2.38; Ubuntu 24.04 provides GLIBC 2.39.
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
 
@@ -27,7 +28,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/toolchains/clang
-          key: ${{ runner.os }}-proton-clang-v1
+          key: ${{ runner.os }}-proton-clang-v2
 
       - name: Setup Proton Clang
         if: steps.cache-clang.outputs.cache-hit != 'true'
