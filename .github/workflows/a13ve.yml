@@ -485,6 +485,7 @@ jobs:
           # Use neutral kernel build metadata; never expose the ephemeral Actions runner hostname.
           export KBUILD_BUILD_USER=builder
           export KBUILD_BUILD_HOST=localhost
+          export KBUILD_BUILD_VERSION=1
           
           # Flags found in kernel.mk
           export LLVM=1
