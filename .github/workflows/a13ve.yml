@@ -516,18 +516,14 @@ jobs:
           ! grep -q '^CONFIG_KSU_SUSFS_TRY_UMOUNT=y' out/.config
           grep -q '^CONFIG_THREAD_INFO_IN_TASK=y' out/.config
           grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
-          # Link KernelSU first and verify SUSFS SID providers before the full kernel link.
-          make O=out -j$(nproc) drivers/kernelsu/kernelsu.o
-          nm -g out/drivers/kernelsu/kernelsu.o > out/ksu-symbols.txt
-          for symbol in susfs_is_current_ksu_domain susfs_ksu_sid susfs_priv_app_sid susfs_set_priv_app_sid susfs_set_init_sid susfs_set_ksu_sid susfs_set_zygote_sid; do
-            grep -Eq "[[:space:]][BDT][[:space:]]+$symbol$" out/ksu-symbols.txt || {
-              echo "::error::Missing SUSFS SELinux provider symbol: $symbol"
-              exit 1
-            }
-          done
+          # Build through the kernel's normal Kbuild recursion. KernelSU is a
+          # subdirectory selected by drivers/Makefile; its composite kernelsu.o
+          # is not a standalone top-level make goal on this 4.19 tree.
+          set +e
           make O=out -j$(nproc) Image.gz 2>&1 | tee build.log
           BUILD_STATUS=$?
-          
+          set -e
+
           if [ $BUILD_STATUS -ne 0 ]; then
             echo "Build failed with status $BUILD_STATUS"
             echo "==================== COMPILER ERRORS ===================="
@@ -537,6 +533,17 @@ jobs:
             tail -100 build.log
             exit $BUILD_STATUS
           fi
+
+          # Validate the actual composite object after Kbuild has produced it.
+          test -s out/drivers/kernelsu/kernelsu.o
+          nm -g out/drivers/kernelsu/kernelsu.o > out/ksu-symbols.txt
+          for symbol in susfs_is_current_ksu_domain susfs_ksu_sid susfs_priv_app_sid susfs_set_priv_app_sid susfs_set_init_sid susfs_set_ksu_sid susfs_set_zygote_sid; do
+            grep -Eq "[[:space:]][BDT][[:space:]]+$symbol$" out/ksu-symbols.txt || {
+              echo "::error::Missing SUSFS SELinux provider symbol in linked KSUN object: $symbol"
+              exit 1
+            }
+          done
+          echo "Verified all SUSFS SELinux SID provider symbols in the built KSUN composite object."
 
       # -----------------------------------------------------------------------
       # PACKAGING: AnyKernel3
