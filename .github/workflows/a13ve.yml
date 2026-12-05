@@ -516,7 +516,7 @@ jobs:
           make O=out olddefconfig
           grep -q '^CONFIG_KSU=y' out/.config
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config
-grep -q '^CONFIG_KALLSYMS_ALL=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS_ALL=y'; exit 1; }
+          grep -q '^CONFIG_KALLSYMS_ALL=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS_ALL=y'; exit 1; }
           ! grep -q '^CONFIG_KSU_SUSFS_TRY_UMOUNT=y' out/.config
           grep -q '^CONFIG_THREAD_INFO_IN_TASK=y' out/.config
           grep -q 'SUSFS_VERSION "v2.4.0"' include/linux/susfs.h
