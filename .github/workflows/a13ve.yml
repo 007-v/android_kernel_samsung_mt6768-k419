@@ -293,7 +293,7 @@ jobs:
           ## AnyKernel setup
           # begin properties
           properties() { '
-          kernel.string=Legion Kernel for mt6768 platform - Built for a13ve (SM-A137F)
+          kernel.string=Linux Kernel for a13ve (SM-A137F)
           do.devicecheck=0
           do.modules=0
           do.systemless=1
@@ -559,10 +559,10 @@ jobs:
           
           # Create custom README for the ZIP
           cat > README.md << 'EOF'
-          # Legion Kernel for a13ve
+          # Linux Kernel for a13ve
           
           ## What's Included
-          - Legion kernel for a13ve platform with 5.15 BPF backports
+          - Linux kernel for a13ve platform with 5.15 BPF backports
           - Image.gz - Kernel image for overlay-enabled device
           - AnyKernel3 flasher script
           
@@ -606,7 +606,7 @@ jobs:
           ls -lah
           
           # Create ZIP
-          ZIPNAME="legion-a13ve-$(date +%Y%m%d).zip"
+          ZIPNAME="a13ve-kernel-$(date +%Y%m%d).zip"
           zip -r9 $GITHUB_WORKSPACE/$ZIPNAME *
           echo "✓ Created $ZIPNAME"
           echo "ZIPNAME=$ZIPNAME" >> $GITHUB_ENV
