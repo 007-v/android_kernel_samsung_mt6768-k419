@@ -145,11 +145,9 @@ jobs:
           )
           if end < 0:
               raise SystemExit("Cannot locate end of pinned KSUN SUSFS SID block")
-          # The SID provider is compiled in the always-built official
-          # KernelSU SELinux object. Keep its definitions unconditional:
-          # some vendor Kbuild paths do not propagate this feature macro into
-          # the KSUN subdirectory even though the SUSFS call sites are enabled.
-          # The callers remain CONFIG_KSU_SUSFS-gated in fs/ and SELinux AVC.
+          # Keep the official KSUN SELinux object as the SID provider.
+          # Emit the provider definitions unconditionally; only SUSFS callers
+          # in the kernel core remain guarded by CONFIG_KSU_SUSFS.
           sid_block = "".join(upstream_lines[start + 1:end]) + "\n\n"
           required = ("bool susfs_is_current_ksu_domain(void)",
                       "u32 susfs_ksu_sid = 0;",
@@ -269,10 +267,8 @@ jobs:
           PY
 
           grep -q '^config KSU_SUSFS$' drivers/kernelsu/Kconfig
+          grep -q 'susfs_init();' drivers/kernelsu/core/init.c
           grep -q 'SUSFS_MAGIC' drivers/kernelsu/supercall/supercall.c
-          grep -q 'bool susfs_is_current_ksu_domain(void)' drivers/kernelsu/selinux/selinux.c
-          grep -q '^u32 susfs_ksu_sid = 0;' drivers/kernelsu/selinux/selinux.c
-          grep -q 'void susfs_set_priv_app_sid(void)' drivers/kernelsu/selinux/selinux.c
           echo "Official KernelSU-Next legacy driver retained; SUSFS Kconfig, init and supercall bridge added."
           echo "KSUN legacy source commit: $(git -C KernelSU-Next rev-parse HEAD)"
 
