@@ -504,7 +504,7 @@ jobs:
           echo "--> Compiling Image.gz..."
           set -o pipefail
           make O=out a13ve_defconfig KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y
-          scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK -e KALLSYMS_ALL
+          scripts/config --file out/.config -e KSU -e KSU_SUSFS -e THREAD_INFO_IN_TASK -e KALLSYMS -e KALLSYMS_ALL
           # TRY_UMOUNT is deprecated in SUSFS 2.4.0 and its old bridge API
           # is not implemented by the official KSUN legacy driver.
           scripts/config --file out/.config --disable KSU_SUSFS_TRY_UMOUNT
@@ -516,6 +516,7 @@ jobs:
           make O=out olddefconfig
           grep -q '^CONFIG_KSU=y' out/.config
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          grep -q '^CONFIG_KALLSYMS=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS=y'; exit 1; }
           grep -q '^CONFIG_KALLSYMS_ALL=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS_ALL=y'; exit 1; }
           ! grep -q '^CONFIG_KSU_SUSFS_TRY_UMOUNT=y' out/.config
           grep -q '^CONFIG_THREAD_INFO_IN_TASK=y' out/.config
@@ -552,6 +553,35 @@ jobs:
             }
           done
           echo "Verified all SUSFS SELinux SID provider symbols in the built KSUN archive."
+
+      # -----------------------------------------------------------------------
+      # KPM: Build the official KPatch-Next module for installation in KSUN.
+      # Kernel image support is enabled by CONFIG_KALLSYMS + CONFIG_KALLSYMS_ALL.
+      # Keep this ZIP separate from AnyKernel3 so the existing flash flow is unchanged.
+      # -----------------------------------------------------------------------
+      - name: Build KPatch-Next KPM module
+        run: |
+          set -euo pipefail
+          git clone --depth=1 https://github.com/KernelSU-Next/KPatch-Next-Module.git "$RUNNER_TEMP/KPatch-Next-Module"
+          cd "$RUNNER_TEMP/KPatch-Next-Module"
+
+          # Pin the newest upstream KPatch-Next release verified for ARM64/Linux 4.19.
+          sed -i 's/^kpatch-next=.*/kpatch-next="0.13.5-2"/' version.properties
+
+          corepack enable
+          corepack prepare pnpm@10.28.2 --activate
+          cd webui
+          pnpm install --frozen-lockfile
+          pnpm build
+          cd ..
+
+          bash build.sh
+          MODULE_ZIP="$(find out -maxdepth 1 -type f -name 'KPatch-Next-*.zip' -print -quit)"
+          test -n "$MODULE_ZIP"
+          test -s "$MODULE_ZIP"
+          mkdir -p "$GITHUB_WORKSPACE/kpm-artifact"
+          cp "$MODULE_ZIP" "$GITHUB_WORKSPACE/kpm-artifact/KPatch-Next-0.13.5-2.zip"
+          echo "Built official KPatch-Next module: $GITHUB_WORKSPACE/kpm-artifact/KPatch-Next-0.13.5-2.zip"
 
       # -----------------------------------------------------------------------
       # PACKAGING: AnyKernel3
@@ -619,6 +649,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: ${{ env.ZIPNAME }}
+          archive: false
+
+      - name: Upload KPatch-Next KPM Module
+        uses: actions/upload-artifact@v7
+        with:
+          name: KPatch-Next-0.13.5-2
+          path: kpm-artifact/KPatch-Next-0.13.5-2.zip
           archive: false
 
       - name: Upload SUSFS Patch Diagnostics
