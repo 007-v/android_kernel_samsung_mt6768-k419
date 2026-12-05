@@ -557,61 +557,6 @@ jobs:
           echo "Verified all SUSFS SELinux SID provider symbols in the built KSUN archive."
 
       # -----------------------------------------------------------------------
-      # KPM: Patch the actual ARM64 kernel image with official KPatch-Next kpimg.
-      # AnyKernel3 still splits the on-device boot image and replaces only its kernel.
-      # -----------------------------------------------------------------------
-      - name: Inject KPatch-Next KPM into kernel image
-        run: |
-          set -euo pipefail
-          KPATCH_VERSION="0.13.5-2"
-          KPATCH_BASE="https://github.com/KernelSU-Next/KPatch-Next/releases/download/${KPATCH_VERSION}"
-          mkdir -p "$RUNNER_TEMP/kpatch"
-          cd "$RUNNER_TEMP/kpatch"
-
-          curl -fL --retry 3 "$KPATCH_BASE/kpimg-linux" -o kpimg
-          curl -fL --retry 3 "$KPATCH_BASE/kptools-linux" -o kptools
-          echo "943ce69cb00ed7aaff988da9a3fdda89004ba813b2c30aa4a843c642542d4cde  kpimg" | sha256sum -c -
-          echo "cf1bbce43119ebf19eb1921ea5e0ed45fb5b143b19ab4b001eecc94b28b0fef7  kptools" | sha256sum -c -
-          chmod 0755 kptools
-
-          KERNEL_GZ="$GITHUB_WORKSPACE/out/arch/arm64/boot/Image.gz"
-          test -s "$KERNEL_GZ"
-          gzip -t "$KERNEL_GZ"
-          gzip -dc "$KERNEL_GZ" > Image.original
-          test -s Image.original
-
-          echo "Checking KPatch prerequisites..."
-          ./kptools -i Image.original -f | tee kernel-config.txt
-          grep -q '^CONFIG_KALLSYMS=y$' kernel-config.txt
-          grep -q '^CONFIG_KALLSYMS_ALL=y$' kernel-config.txt
-          if ./kptools -i Image.original -l | grep -q 'patched=true'; then
-            echo "::error::Input kernel is already KPatch-patched; refusing a double patch."
-            exit 1
-          fi
-
-          echo "Injecting KPatch-Next into the uncompressed ARM64 Image..."
-          ./kptools -p -i Image.original -k kpimg -o Image.kpm
-          test -s Image.kpm
-
-          echo "Verifying KPM injection..."
-          ./kptools -i Image.kpm -l | tee kpatch-list.txt
-          grep -q 'patched=true' kpatch-list.txt
-          ./kptools -i Image.kpm -f | tee patched-kernel-config.txt
-          grep -q '^CONFIG_KALLSYMS_ALL=y$' patched-kernel-config.txt
-
-          # Restore the Image.gz format consumed by the unchanged AnyKernel3 flow.
-          gzip -n -9 -c Image.kpm > "$KERNEL_GZ.tmp"
-          gzip -t "$KERNEL_GZ.tmp"
-          gzip -dc "$KERNEL_GZ.tmp" > Image.verify
-          cmp -s Image.kpm Image.verify
-          mv "$KERNEL_GZ.tmp" "$KERNEL_GZ"
-
-          gzip -dc "$KERNEL_GZ" > Image.final
-          ./kptools -i Image.final -l | tee final-kpatch-list.txt
-          grep -q 'patched=true' final-kpatch-list.txt
-          echo "KPM_INJECTION_VERIFIED=true" >> "$GITHUB_ENV"
-          echo "KPatch-Next ${KPATCH_VERSION} injected into final Image.gz (patched=true)."
-
       # KPM: Build the official KPatch-Next module for installation in KSUN.
       # Kernel image support is enabled by CONFIG_KALLSYMS + CONFIG_KALLSYMS_ALL.
       # Keep this ZIP separate from AnyKernel3 so the existing flash flow is unchanged.
