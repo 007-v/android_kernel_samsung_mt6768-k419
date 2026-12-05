@@ -285,7 +285,7 @@ jobs:
               'extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n'
               '#endif\n\n'
           )
-          syscall = 'SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int cmd,'
+          syscall = 'SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,'
           if source.count(syscall) != 1:
               raise SystemExit("Cannot uniquely locate kernel reboot syscall")
           if 'ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);' not in source:
