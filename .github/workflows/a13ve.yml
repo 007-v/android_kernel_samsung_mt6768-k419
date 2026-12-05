@@ -159,30 +159,56 @@ jobs:
                   raise SystemExit("Cannot locate official legacy SELinux insertion point")
               source = source.replace(anchor, sid_block + anchor, 1)
 
-          # Initialize the SID cache only after the official KSUN credential
-          # has successfully entered the KSU SELinux domain.
-          setup_pattern = re.compile(
-              r'void setup_ksu_cred\(void\)\s*\{\s*'
-              r'if \(ksu_cred && transive_to_domain\(KERNEL_SU_CONTEXT, ksu_cred, false\)\) \{\s*'
-              r'pr_err\("setup ksu cred failed\.\\n"\);\s*\}\s*\}'
-          )
-          setup_replacement = r"""void setup_ksu_cred(void)
-          {
-              if (ksu_cred && transive_to_domain(KERNEL_SU_CONTEXT, ksu_cred, false)) {
-                  pr_err("setup ksu cred failed.\\n");
-                  return;
-              }
-          #ifdef CONFIG_KSU_SUSFS
-              susfs_set_ksu_sid();
-              susfs_set_priv_app_sid();
+          # Match the pinned KernelSU-Next SUSFS integration exactly:
+          # expose the SID helpers in selinux.h and initialize them after the
+          # SELinux policy has been updated in rules.c (not in setup_ksu_cred).
+          selinux_header = Path("drivers/kernelsu/selinux/selinux.h")
+          header_source = selinux_header.read_text()
+          declarations = """#ifdef CONFIG_KSU_SUSFS
+          bool susfs_is_sid_equal(const struct cred *cred, u32 sid2);
+          u32 susfs_get_sid_from_name(const char *secctx_name);
+          u32 susfs_get_current_sid(void);
+          void susfs_set_zygote_sid(void);
+          bool susfs_is_current_zygote_domain(void);
+          void susfs_set_ksu_sid(void);
+          bool susfs_is_current_ksu_domain(void);
+          void susfs_set_init_sid(void);
+          bool susfs_is_current_init_domain(void);
+          void susfs_set_priv_app_sid(void);
           #endif // #ifdef CONFIG_KSU_SUSFS
-          }"""
-          source, setup_count = setup_pattern.subn(setup_replacement, source, count=1)
-          if setup_count != 1:
-              raise SystemExit("Cannot safely initialize SUSFS SIDs in official KSUN setup_ksu_cred")
-          if not all(symbol in source for symbol in required):
-              raise SystemExit("KSUN SELinux SID provider definitions were not written")
-          selinux.write_text(source)
+          """
+          if "void susfs_set_ksu_sid(void);" not in header_source:
+              if not header_source.rstrip().endswith("#endif"):
+                  raise SystemExit("Unexpected official KSUN selinux.h ending")
+              header_source = header_source.rstrip()[:-len("#endif")] + declarations + "\\n#endif\\n"
+              selinux_header.write_text(header_source)
+
+          rules = Path("drivers/kernelsu/selinux/rules.c")
+          rules_source = rules.read_text()
+          rules_anchor = """out_flush:
+          \\tsmp_mb();
+          \\treset_avc_cache();
+          """
+          rules_calls = """out_flush:
+          \\tsmp_mb();
+          \\treset_avc_cache();
+          #ifdef CONFIG_KSU_SUSFS
+              // Initialize SUSFS SELinux SIDs after the policy update.
+              susfs_set_priv_app_sid();
+              susfs_set_init_sid();
+              susfs_set_ksu_sid();
+              susfs_set_zygote_sid();
+          #endif // #ifdef CONFIG_KSU_SUSFS
+          """
+          if "susfs_set_zygote_sid();" not in rules_source:
+              if rules_source.count(rules_anchor) != 1:
+                  raise SystemExit("Cannot locate unique official KSUN SELinux policy out_flush anchor")
+              rules_source = rules_source.replace(rules_anchor, rules_calls, 1)
+              rules.write_text(rules_source)
+
+          # The upstream implementation deliberately leaves setup_ksu_cred()
+          # unchanged; do not call SID helpers before their policy is loaded.
+
 
           supercall = Path("drivers/kernelsu/supercall/supercall.c")
           source = supercall.read_text()
