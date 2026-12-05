@@ -186,7 +186,7 @@ jobs:
           rules = Path("drivers/kernelsu/selinux/rules.c")
           rules_source = rules.read_text()
           import re
-          rules_match = re.search(r'(?m)^out_flush:\\n[ \\t]*smp_mb\\(\\);\\n[ \\t]*reset_avc_cache\\(\\);', rules_source)
+          rules_match = re.search(r'(?m)^out_flush:\n[ \t]*smp_mb\(\);\n[ \t]*reset_avc_cache\(\);', rules_source)
           if "susfs_set_zygote_sid();" not in rules_source:
               if not rules_match:
                   raise SystemExit("Cannot locate official KSUN SELinux policy out_flush anchor")
