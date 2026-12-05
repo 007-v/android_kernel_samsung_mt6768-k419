@@ -534,16 +534,20 @@ jobs:
             exit $BUILD_STATUS
           fi
 
-          # Validate the actual composite object after Kbuild has produced it.
-          test -s out/drivers/kernelsu/kernelsu.o
-          nm -g out/drivers/kernelsu/kernelsu.o > out/ksu-symbols.txt
+          # This 4.19 tree links KernelSU as drivers/kernelsu/built-in.a,
+          # not as a kernelsu.o composite target. Inspect the archive produced
+          # by Kbuild; nm understands archives and reports each member's symbols.
+          test -s out/drivers/kernelsu/built-in.a
+          nm -g --defined-only out/drivers/kernelsu/built-in.a > out/ksu-symbols.txt
           for symbol in susfs_is_current_ksu_domain susfs_ksu_sid susfs_priv_app_sid susfs_set_priv_app_sid susfs_set_init_sid susfs_set_ksu_sid susfs_set_zygote_sid; do
             grep -Eq "[[:space:]][BDT][[:space:]]+$symbol$" out/ksu-symbols.txt || {
-              echo "::error::Missing SUSFS SELinux provider symbol in linked KSUN object: $symbol"
+              echo "::error::Missing SUSFS SELinux provider symbol in built KSUN archive: $symbol"
+              echo "Available SUSFS SID symbols:"
+              grep -E 'susfs_(is_current_ksu_domain|ksu_sid|priv_app_sid|set_priv_app_sid|set_init_sid|set_ksu_sid|set_zygote_sid)' out/ksu-symbols.txt || true
               exit 1
             }
           done
-          echo "Verified all SUSFS SELinux SID provider symbols in the built KSUN composite object."
+          echo "Verified all SUSFS SELinux SID provider symbols in the built KSUN archive."
 
       # -----------------------------------------------------------------------
       # PACKAGING: AnyKernel3
