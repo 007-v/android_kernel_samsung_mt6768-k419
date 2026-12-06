@@ -563,8 +563,8 @@ jobs:
           make O=out olddefconfig
           grep -q '^CONFIG_KSU=y' out/.config
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config
-          grep -q '^CONFIG_FAKE_UNAME_NONE=y' out/.config || { echo 'fake uname must be disabled'; exit 1; }
-          ! grep -q '^CONFIG_FAKE_UNAME_5_15=y' out/.config
+          grep -q '^CONFIG_FAKE_UNAME_5_15=y' out/.config || { echo 'fake uname shim must stay enabled'; exit 1; }
+          ! grep -q '^CONFIG_FAKE_UNAME_NONE=y' out/.config
           ! grep -q '^CONFIG_KSU_SUSFS_SPOOF_UNAME=y' out/.config
           grep -q '^CONFIG_KALLSYMS=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS=y'; exit 1; }
           grep -q '^CONFIG_KALLSYMS_ALL=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS_ALL=y'; exit 1; }
