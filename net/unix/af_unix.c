@@ -99,6 +99,7 @@
 #include <linux/net.h>
 #include <linux/in.h>
 #include <linux/fs.h>
+#include <linux/cred.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/skbuff.h>
@@ -2851,6 +2852,15 @@ static int unix_seq_show(struct seq_file *seq, void *v)
 		struct sock *s = v;
 		struct unix_sock *u = unix_sk(s);
 		unix_state_lock(s);
+#ifdef CONFIG_KSU_SUSFS
+		/* Keep the LSPosed/Vector CLI socket path out of non-root views. */
+		if (current_euid().val != 0 && u->addr &&
+		    u->addr->len > sizeof(short) && !UNIX_ABSTRACT(s) &&
+		    !strncmp(u->addr->name->sun_path, "/data/adb/lspd/", 15)) {
+			unix_state_unlock(s);
+			return 0;
+		}
+#endif
 
 		seq_printf(seq, "%pK: %08X %08X %08X %04X %02X %5lu",
 			s,
