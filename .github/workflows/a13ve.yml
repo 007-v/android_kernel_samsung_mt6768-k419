@@ -561,14 +561,20 @@ jobs:
           # TRY_UMOUNT is deprecated in SUSFS 2.4.0 and its old bridge API
           # is not implemented by the official KSUN legacy driver.
           scripts/config --file out/.config --disable KSU_SUSFS_TRY_UMOUNT
-          for symbol in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SUS_MAP KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_PRIORITY_UID_FILTER; do
+          for symbol in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT KSU_SUSFS_SUS_MAP KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_PRIORITY_UID_FILTER; do
             if grep -q "^config ${symbol}$" drivers/kernelsu/Kconfig; then
               scripts/config --file out/.config -e "${symbol}"
             fi
           done
+          # Report the real kernel release on every surface: the compiled fake uname
+          # is off and the runtime uname spoof stays off.
+          scripts/config --file out/.config --disable KSU_SUSFS_SPOOF_UNAME
           make O=out olddefconfig
           grep -q '^CONFIG_KSU=y' out/.config
           grep -q '^CONFIG_KSU_SUSFS=y' out/.config
+          grep -q '^CONFIG_FAKE_UNAME_5_15=y' out/.config || { echo 'fake uname shim must stay enabled'; exit 1; }
+          ! grep -q '^CONFIG_FAKE_UNAME_NONE=y' out/.config
+          ! grep -q '^CONFIG_KSU_SUSFS_SPOOF_UNAME=y' out/.config
           grep -q '^CONFIG_KALLSYMS=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS=y'; exit 1; }
           grep -q '^CONFIG_KALLSYMS_ALL=y' out/.config || { echo 'KPatch-Next requires CONFIG_KALLSYMS_ALL=y'; exit 1; }
           ! grep -q '^CONFIG_KSU_SUSFS_TRY_UMOUNT=y' out/.config
