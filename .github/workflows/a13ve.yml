@@ -68,6 +68,15 @@ jobs:
           git -C KernelSU-Next log -1 --format='%H %s'
           echo "Driver source: $(readlink -f drivers/kernelsu)"
 
+      # Insert right after the "Setup KernelSU-Next" step in .github/workflows/a13ve.yml
+      # Commit 0001-ksu-next-legacy-pagefault-disable-in-userspace_stack_buffer.patch to the repo root first.
+      - name: Patch KernelSU-Next (atomic-context fix)
+        run: |
+          cd "$GITHUB_WORKSPACE/KernelSU-Next"
+          git rev-parse HEAD   # expect e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
+          git apply --check "$GITHUB_WORKSPACE/0001-ksu-next-legacy-pagefault-disable-in-userspace_stack_buffer.patch"
+          git apply "$GITHUB_WORKSPACE/0001-ksu-next-legacy-pagefault-disable-in-userspace_stack_buffer.patch"
+
       # -----------------------------------------------------------------------
       # SUSFS bridge for the OFFICIAL legacy driver.
       # Only the SUSFS Kconfig/API/init glue is ported; KSUN core driver files
