@@ -1,0 +1,23 @@
+diff --git a/kernel/include/util.h b/kernel/include/util.h
+index 4bb25a20..f0b264d4 100644
+--- a/kernel/include/util.h
++++ b/kernel/include/util.h
+@@ -102,8 +102,17 @@ static void __user *userspace_stack_buffer(const void *d, size_t len)
+ 	sp = (sp - len - 256) & ~0xFUL; // Align downwards to nearest 16 bytes
+ 
+ 	char __user *p = (char __user *)sp;
++	unsigned long ret;
+ 
+-	return copy_to_user(p, d, len) ? NULL : p;
++	// Callers run from sys_enter tracepoint probes: on 4.19 these run with
++	// preemption disabled (preempt_disable_notrace in __DO_TRACE), so a
++	// faulting copy_to_user() could sleep in atomic context. Disable
++	// pagefaults so a non-resident stack page just fails the copy.
++	pagefault_disable();
++	ret = copy_to_user(p, d, len);
++	pagefault_enable();
++
++	return ret ? NULL : p;
+ }
+ 
+ static inline struct file *ksu_filp_open_nonotify(const char *path, int flags)
